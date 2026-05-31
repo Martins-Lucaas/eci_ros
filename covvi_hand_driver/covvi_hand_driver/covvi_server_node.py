@@ -1742,7 +1742,10 @@ class CovviServerNode(CovviBaseNode):
         self.get_logger().info(str(ros2_msg))
 
     def publisherCallbackDigitPosnAllMsg(self, msg: eci.DigitPosnAllMsg) -> None:
-        self.get_logger().info('Building DigitPosnAllMsg')
+        # Em debug: este callback dispara na taxa de realtime do ECI quando
+        # digit_posn está habilitado (usado pelo mirror real→sim da mão na
+        # palpation_gui). Logar a INFO por mensagem inundaria o console.
+        self.get_logger().debug('Building DigitPosnAllMsg')
         ros2_msg                      = covvi_interfaces.msg.DigitPosnAllMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1759,10 +1762,10 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.ring_pos             = int(msg.ring_pos)
         ros2_msg.little_pos           = int(msg.little_pos)
         ros2_msg.rotate_pos           = int(msg.rotate_pos)
-        self.get_logger().info('Publishing DigitPosnAllMsg')
+        self.get_logger().debug('Publishing DigitPosnAllMsg')
         self.publisher_DigitPosnAllMsg.publish(ros2_msg)
-        self.get_logger().info('Published DigitPosnAllMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published DigitPosnAllMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackCurrentGripMsg(self, msg: eci.CurrentGripMsg) -> None:
         self.get_logger().info('Building CurrentGripMsg')
@@ -1980,6 +1983,7 @@ class CovviServerNode(CovviBaseNode):
 
 def main(args: Iterable[Any] | None = None) -> None:
     _, host, *_ = sys.argv
+    node = None
     try:
         rclpy.init(args=args)
         node = CovviServerNode(host=host)
@@ -1990,11 +1994,37 @@ def main(args: Iterable[Any] | None = None) -> None:
         node.eci.setRealtimeCfg(environmental=True, orientation=True, digit_touch=True)
         node.get_logger().info('Spinning...')
         rclpy.spin(node)
-        node.stop_eci()
-        node.destroy_node()
-        rclpy.shutdown()
     except (KeyboardInterrupt, ExternalShutdownException):
+        # SIGINT/SIGTERM (enviado pela GUI ao desconectar) interrompe o spin()
+        # levantando esta exceção — o teardown abaixo PRECISA correr mesmo assim.
         pass
+    finally:
+        # IMPORTANTE (bug de reconexão): a caixa ECI aceita apenas UMA conexão
+        # TCP por vez. Se o processo encerrar sem chamar eci.stop(), a sessão
+        # fica pendurada no lado da caixa e a próxima tentativa de conectar
+        # falha (ExistingConnectionError) — exigindo um power-cycle físico da
+        # mão para resetar. Antes, stop_eci()/destroy_node() ficavam após o
+        # rclpy.spin() dentro do try e eram PULADOS no SIGINT. Movidos para
+        # `finally` para garantir o disconnect limpo em qualquer forma de saída.
+        if node is not None:
+            try:
+                # Corta a alimentação antes de soltar o socket (LED apaga).
+                node.eci.setHandPowerOff()
+            except Exception as exc:
+                node.get_logger().warning(f'setHandPowerOff no shutdown falhou: {exc}')
+            try:
+                node.stop_eci()
+            except Exception as exc:
+                node.get_logger().warning(f'stop_eci no shutdown falhou: {exc}')
+            try:
+                node.destroy_node()
+            except Exception:
+                pass
+        try:
+            if rclpy.ok():
+                rclpy.shutdown()
+        except Exception:
+            pass
 
 
 if __name__ == '__main__':
