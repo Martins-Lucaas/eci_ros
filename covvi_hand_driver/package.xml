@@ -7,6 +7,13 @@
   <maintainer email="jordan.birdsall@covvi.com">Jordan Birdsall</maintainer>
   <license>Apache-2.0</license>
 
+  <!-- Downstream addition (fork): runtime dependencies that were missing from the
+       original declaration. Without them rosdep resolves nothing for this package
+       and colcon has no build ordering against covvi_interfaces. Original COVVI
+       authorship, licence and maintainer above are untouched. -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>covvi_interfaces</exec_depend>
+
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
