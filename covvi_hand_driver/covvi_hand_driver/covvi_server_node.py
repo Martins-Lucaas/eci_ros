@@ -1,3 +1,4 @@
+import signal
 import sys
 from typing import Iterable, Any
 
@@ -8,9 +9,10 @@ import covvi_interfaces.srv
 import covvi_interfaces.msg
 
 from covvi_hand_driver.covvi_base_node import CovviBaseNode
+from covvi_hand_driver.eci_link import EciLink, LigacaoPerdida
 
 import eci
-from eci import CovviInterface, FourOctetAddress
+from eci import FourOctetAddress
 
 
 class CovviServerNode(CovviBaseNode):
@@ -19,7 +21,8 @@ class CovviServerNode(CovviBaseNode):
         super().__init__(**kwargs)
         self.host = FourOctetAddress(host)
         self.get_logger().info(f'Host: {host}')
-        self.eci = CovviInterface(host)
+        self.eci = EciLink(host)
+        self.create_timer(0.5, self._confere_ligacao)
 
         self.get_logger().info(f'Creating ROS2 Services')
 
@@ -343,6 +346,22 @@ class CovviServerNode(CovviBaseNode):
         self.get_logger().info(f'Created ROS2 Topic Publisher:  {full_publisher_name_MotorLimitsMsg}')
 
         self.get_logger().info(f'Created ROS2 Topic Publishers')
+
+    def _confere_ligacao(self) -> None:
+        """Sem a caixa o nó não serve: encerra, e a GUI vê o driver cair."""
+        if self.eci.queda:
+            raise LigacaoPerdida(self.eci.queda)
+
+    def create_service(self, srv_type, srv_name, callback, **kwargs):
+        """Um pedido que falha responde vazio e fica no log; antes derrubava o
+        nó, e com ele a energia da mão."""
+        def chama(request, response):
+            try:
+                return callback(request, response)
+            except Exception as exc:
+                self.get_logger().error(f'{srv_name}: {type(exc).__name__}: {exc}')
+                return type(response)()
+        return super().create_service(srv_type, srv_name, chama, **kwargs)
 
     def serviceCallbackDisableAllRealtimeCfg(self,
             request:  covvi_interfaces.srv.DisableAllRealtimeCfg.Request,
@@ -797,7 +816,7 @@ class CovviServerNode(CovviBaseNode):
         msg: eci.Int16 = self.eci.getEciSerialNumber()
         self.get_logger().info('Called eci.getEciSerialNumber synchronously')
         self.get_logger().info('Building getEciSerialNumber response')
-        response.result = eci.Int16(msg)
+        response.result = int(msg)
         self.get_logger().info('Built getEciSerialNumber response')
         self.get_logger().info('Sending getEciSerialNumber response to client')
         return response
@@ -1001,7 +1020,7 @@ class CovviServerNode(CovviBaseNode):
         msg: eci.Int16 = self.eci.getHandSerialNumber()
         self.get_logger().info('Called eci.getHandSerialNumber synchronously')
         self.get_logger().info('Building getHandSerialNumber response')
-        response.result = eci.Int16(msg)
+        response.result = int(msg)
         self.get_logger().info('Built getHandSerialNumber response')
         self.get_logger().info('Sending getHandSerialNumber response to client')
         return response
@@ -1677,7 +1696,7 @@ class CovviServerNode(CovviBaseNode):
         return response
 
     def publisherCallbackDigitStatusAllMsg(self, msg: eci.DigitStatusAllMsg) -> None:
-        self.get_logger().info('Building DigitStatusAllMsg')
+        self.get_logger().debug('Building DigitStatusAllMsg')
         ros2_msg                      = covvi_interfaces.msg.DigitStatusAllMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1736,10 +1755,10 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.rotate_stall         = bool(msg.rotate_stall)
         ros2_msg.rotate_stopped       = bool(msg.rotate_stopped)
         ros2_msg.rotate_active        = bool(msg.rotate_active)
-        self.get_logger().info('Publishing DigitStatusAllMsg')
+        self.get_logger().debug('Publishing DigitStatusAllMsg')
         self.publisher_DigitStatusAllMsg.publish(ros2_msg)
-        self.get_logger().info('Published DigitStatusAllMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published DigitStatusAllMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackDigitPosnAllMsg(self, msg: eci.DigitPosnAllMsg) -> None:
         # Em debug: este callback dispara na taxa de realtime do ECI quando
@@ -1768,7 +1787,7 @@ class CovviServerNode(CovviBaseNode):
         self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackCurrentGripMsg(self, msg: eci.CurrentGripMsg) -> None:
-        self.get_logger().info('Building CurrentGripMsg')
+        self.get_logger().debug('Building CurrentGripMsg')
         ros2_msg                      = covvi_interfaces.msg.CurrentGripMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1785,13 +1804,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.table.value          = eci.Table(msg.table.value).value
         ros2_msg.table_index          = covvi_interfaces.msg.TableIndex()
         ros2_msg.table_index.value    = eci.TableIndex(msg.table_index.value).value
-        self.get_logger().info('Publishing CurrentGripMsg')
+        self.get_logger().debug('Publishing CurrentGripMsg')
         self.publisher_CurrentGripMsg.publish(ros2_msg)
-        self.get_logger().info('Published CurrentGripMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published CurrentGripMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackElectrodeValueMsg(self, msg: eci.ElectrodeValueMsg) -> None:
-        self.get_logger().info('Building ElectrodeValueMsg')
+        self.get_logger().debug('Building ElectrodeValueMsg')
         ros2_msg                      = covvi_interfaces.msg.ElectrodeValueMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1803,13 +1822,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.msg_id.value         = eci.MessageID(msg.msg_id.value).value
         ros2_msg.data_len             = int(msg.data_len)
         ros2_msg.voltage              = eci.Int16(msg.voltage)
-        self.get_logger().info('Publishing ElectrodeValueMsg')
+        self.get_logger().debug('Publishing ElectrodeValueMsg')
         self.publisher_ElectrodeValueMsg.publish(ros2_msg)
-        self.get_logger().info('Published ElectrodeValueMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published ElectrodeValueMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackInputStatusMsg(self, msg: eci.InputStatusMsg) -> None:
-        self.get_logger().info('Building InputStatusMsg')
+        self.get_logger().debug('Building InputStatusMsg')
         ros2_msg                      = covvi_interfaces.msg.InputStatusMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1828,13 +1847,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.middle_tip           = bool(msg.middle_tip)
         ros2_msg.index_tip            = bool(msg.index_tip)
         ros2_msg.thumb_tip            = bool(msg.thumb_tip)
-        self.get_logger().info('Publishing InputStatusMsg')
+        self.get_logger().debug('Publishing InputStatusMsg')
         self.publisher_InputStatusMsg.publish(ros2_msg)
-        self.get_logger().info('Published InputStatusMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published InputStatusMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackMotorCurrentAllMsg(self, msg: eci.MotorCurrentAllMsg) -> None:
-        self.get_logger().info('Building MotorCurrentAllMsg')
+        self.get_logger().debug('Building MotorCurrentAllMsg')
         ros2_msg                      = covvi_interfaces.msg.MotorCurrentAllMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1850,13 +1869,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.middle_current       = int(msg.middle_current)
         ros2_msg.ring_current         = int(msg.ring_current)
         ros2_msg.little_current       = int(msg.little_current)
-        self.get_logger().info('Publishing MotorCurrentAllMsg')
+        self.get_logger().debug('Publishing MotorCurrentAllMsg')
         self.publisher_MotorCurrentAllMsg.publish(ros2_msg)
-        self.get_logger().info('Published MotorCurrentAllMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published MotorCurrentAllMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackDigitTouchAllMsg(self, msg: eci.DigitTouchAllMsg) -> None:
-        self.get_logger().info('Building DigitTouchAllMsg')
+        self.get_logger().debug('Building DigitTouchAllMsg')
         ros2_msg                      = covvi_interfaces.msg.DigitTouchAllMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1872,13 +1891,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.middle_touch         = int(msg.middle_touch)
         ros2_msg.ring_touch           = int(msg.ring_touch)
         ros2_msg.little_touch         = int(msg.little_touch)
-        self.get_logger().info('Publishing DigitTouchAllMsg')
+        self.get_logger().debug('Publishing DigitTouchAllMsg')
         self.publisher_DigitTouchAllMsg.publish(ros2_msg)
-        self.get_logger().info('Published DigitTouchAllMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published DigitTouchAllMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackEnvironmentalMsg(self, msg: eci.EnvironmentalMsg) -> None:
-        self.get_logger().info('Building EnvironmentalMsg')
+        self.get_logger().debug('Building EnvironmentalMsg')
         ros2_msg                      = covvi_interfaces.msg.EnvironmentalMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1892,13 +1911,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.temperature          = int(msg.temperature)
         ros2_msg.humidity             = int(msg.humidity)
         ros2_msg.battery_voltage      = eci.Int16(msg.battery_voltage)
-        self.get_logger().info('Publishing EnvironmentalMsg')
+        self.get_logger().debug('Publishing EnvironmentalMsg')
         self.publisher_EnvironmentalMsg.publish(ros2_msg)
-        self.get_logger().info('Published EnvironmentalMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published EnvironmentalMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackSystemStatusMsg(self, msg: eci.SystemStatusMsg) -> None:
-        self.get_logger().info('Building SystemStatusMsg')
+        self.get_logger().debug('Building SystemStatusMsg')
         ros2_msg                      = covvi_interfaces.msg.SystemStatusMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1916,13 +1935,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.temperature_limit    = bool(msg.temperature_limit)
         ros2_msg.bluetooth_status     = int(msg.bluetooth_status)
         ros2_msg.change_notifications = int(msg.change_notifications)
-        self.get_logger().info('Publishing SystemStatusMsg')
+        self.get_logger().debug('Publishing SystemStatusMsg')
         self.publisher_SystemStatusMsg.publish(ros2_msg)
-        self.get_logger().info('Published SystemStatusMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published SystemStatusMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackOrientationMsg(self, msg: eci.OrientationMsg) -> None:
-        self.get_logger().info('Building OrientationMsg')
+        self.get_logger().debug('Building OrientationMsg')
         ros2_msg                      = covvi_interfaces.msg.OrientationMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1936,13 +1955,13 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.x                    = eci.Int16(msg.x)
         ros2_msg.y                    = eci.Int16(msg.y)
         ros2_msg.z                    = eci.Int16(msg.z)
-        self.get_logger().info('Publishing OrientationMsg')
+        self.get_logger().debug('Publishing OrientationMsg')
         self.publisher_OrientationMsg.publish(ros2_msg)
-        self.get_logger().info('Published OrientationMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published OrientationMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def publisherCallbackMotorLimitsMsg(self, msg: eci.MotorLimitsMsg) -> None:
-        self.get_logger().info('Building MotorLimitsMsg')
+        self.get_logger().debug('Building MotorLimitsMsg')
         ros2_msg                      = covvi_interfaces.msg.MotorLimitsMsg()
         ros2_msg.uid                  = str(msg.uid)
         ros2_msg.dev_id               = covvi_interfaces.msg.NetDevice()
@@ -1965,10 +1984,10 @@ class CovviServerNode(CovviBaseNode):
         ros2_msg.middle_derate_value  = int(msg.middle_derate_value)
         ros2_msg.ring_derate_value    = int(msg.ring_derate_value)
         ros2_msg.little_derate_value  = int(msg.little_derate_value)
-        self.get_logger().info('Publishing MotorLimitsMsg')
+        self.get_logger().debug('Publishing MotorLimitsMsg')
         self.publisher_MotorLimitsMsg.publish(ros2_msg)
-        self.get_logger().info('Published MotorLimitsMsg')
-        self.get_logger().info(str(ros2_msg))
+        self.get_logger().debug('Published MotorLimitsMsg')
+        self.get_logger().debug(str(ros2_msg))
 
     def start_eci(self) -> None:
         self.get_logger().info(f'Connecting to the ECI {self.host}')
@@ -1986,12 +2005,15 @@ def main(args: Iterable[Any] | None = None) -> None:
     node = None
     try:
         rclpy.init(args=args)
+        # O SIGTERM do rclpy só encerra o contexto: com o nó preso numa espera, o
+        # processo ficava órfão segurando a única sessão que a caixa aceita.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
         node = CovviServerNode(host=host)
         node.start_eci()
         node.get_logger().info('Turning power on to the hand...')
         node.eci.setHandPowerOn()
         node.get_logger().info('Setting realtime config...')
-        node.eci.setRealtimeCfg(environmental=True, orientation=True, digit_touch=True)
+        node.eci.setRealtimeCfg(environmental=True, orientation=True, digit_touch=True, digit_status=True)
         node.get_logger().info('Spinning...')
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
@@ -2006,6 +2028,9 @@ def main(args: Iterable[Any] | None = None) -> None:
         # mão para resetar. Antes, stop_eci()/destroy_node() ficavam após o
         # rclpy.spin() dentro do try e eram PULADOS no SIGINT. Movidos para
         # `finally` para garantir o disconnect limpo em qualquer forma de saída.
+        # Um segundo sinal não pode cortar o encerramento pela metade.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if node is not None:
             try:
                 # Corta a alimentação antes de soltar o socket (LED apaga).

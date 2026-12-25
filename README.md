@@ -172,6 +172,14 @@ ros2 service call /test/server_1/SetDigitPosn covvi_interfaces/srv/SetDigitPosn 
 }"
 ```
 
+#### setDigitPosn() - Move only some digits
+
+An omitted digit (or 255) stays where it is.
+
+```bash
+ros2 service call /test/server_1/SetDigitPosn covvi_interfaces/srv/SetDigitPosn "{speed: {value: 50}, index: 200}"
+```
+
 #### setDigitPosn() - Set all digit positions individually - Open the hand fully
 
 

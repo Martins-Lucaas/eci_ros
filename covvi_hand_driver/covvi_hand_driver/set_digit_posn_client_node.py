@@ -27,12 +27,12 @@ class SetDigitPosnClientNode(CovviBaseClientNode):
     @public
     def setDigitPosn(self,
         speed:  covvi_interfaces.msg.Speed,
-        thumb:  int = -1,
-        index:  int = -1,
-        middle: int = -1,
-        ring:   int = -1,
-        little: int = -1,
-        rotate: int = -1,
+        thumb:  int = 255,
+        index:  int = 255,
+        middle: int = 255,
+        ring:   int = 255,
+        little: int = 255,
+        rotate: int = 255,
     ) -> covvi_interfaces.msg.DigitPosnSetMsg:
         """Set the digit position to move to and the movement speed for each digit and thumb rotation"""
         request = covvi_interfaces.srv.SetDigitPosn.Request()

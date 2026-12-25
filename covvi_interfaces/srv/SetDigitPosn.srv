@@ -1,10 +1,11 @@
+# 255 (padrão): não mexe neste dedo
 Speed            speed
-uint8            thumb
-uint8            index
-uint8            middle
-uint8            ring
-uint8            little
-uint8            rotate
+uint8            thumb  255
+uint8            index  255
+uint8            middle 255
+uint8            ring   255
+uint8            little 255
+uint8            rotate 255
 ---
 DigitPosnSetMsg result
 # Copyright © 2024 COVVI
